@@ -25,6 +25,22 @@ settings:
   # Worlds where the plugin is disabled
   disabled-worlds: []
 
+  # Shield blocking against TNT Minecart explosions.
+  # This replicates vanilla behavior: a raised shield can
+  # FULLY block explosion damage (creepers, TNT, TNT Minecarts),
+  # but only if the explosion happens in front of the player
+  # (within a ~90 degree arc), matching vanilla shield mechanics.
+  shield-block:
+    enabled: true
+    # Percentage of damage removed if the player successfully
+    # blocks with a shield (1.0 = fully blocks, vanilla-accurate).
+    # Lower this if you want shields to only partially help.
+    damage-reduction: 1.0
+    # Maximum angle (in degrees) between the player's facing
+    # direction and the direction to the explosion for the
+    # block to count. Vanilla uses roughly a 90-degree arc.
+    max-angle-degrees: 90.0
+
 # =====================================================================
 # Player damage from TNT Minecart explosions
 # =====================================================================

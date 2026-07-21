@@ -21,6 +21,10 @@ public class ConfigManager {
     private boolean entityDamageEnabled;
     private String entityActiveMode;
 
+    private boolean shieldBlockEnabled;
+    private double shieldBlockReduction;
+    private double shieldBlockMaxAngle;
+
     private FileConfiguration cfg;
 
     public ConfigManager(CartDebuffer plugin) {
@@ -38,6 +42,17 @@ public class ConfigManager {
             onlyPlayers = settings.getBoolean("only-players", true);
             disabledWorlds.clear();
             disabledWorlds.addAll(settings.getStringList("disabled-worlds"));
+
+            ConfigurationSection shieldSection = settings.getConfigurationSection("shield-block");
+            if (shieldSection != null) {
+                shieldBlockEnabled = shieldSection.getBoolean("enabled", true);
+                shieldBlockReduction = shieldSection.getDouble("damage-reduction", 1.0);
+                shieldBlockMaxAngle = shieldSection.getDouble("max-angle-degrees", 90.0);
+            } else {
+                shieldBlockEnabled = false;
+                shieldBlockReduction = 0.0;
+                shieldBlockMaxAngle = 90.0;
+            }
         }
 
         ConfigurationSection entitySection = cfg.getConfigurationSection("entity-damage");
@@ -95,5 +110,17 @@ public class ConfigManager {
 
     public void setEntityActiveMode(String mode) {
         this.entityActiveMode = mode;
+    }
+
+    public boolean isShieldBlockEnabled() {
+        return shieldBlockEnabled;
+    }
+
+    public double getShieldBlockReduction() {
+        return shieldBlockReduction;
+    }
+
+    public double getShieldBlockMaxAngle() {
+        return shieldBlockMaxAngle;
     }
 }

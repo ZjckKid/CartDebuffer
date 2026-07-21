@@ -7,12 +7,14 @@ import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.util.Vector;
 
 import java.util.List;
 
@@ -69,11 +71,20 @@ public class TntMinecartEntityDamageListener implements Listener {
 
         double newDamage = computeDamage(activeMode, modeSection, incomingDamage, victim, explosionLocation);
 
+        boolean isBlocking = false;
+        if (cfg.isShieldBlockEnabled() && victim instanceof Player player) {
+            if (player.isBlocking() && isFacingExplosion(player, explosionLocation, cfg.getShieldBlockMaxAngle())) {
+                isBlocking = true;
+                double reduction = cfg.getShieldBlockReduction();
+                newDamage = newDamage * (1.0 - reduction);
+            }
+        }
+
         if (cfg.isDebug()) {
             plugin.getLogger().info(String.format(
-                    "[entity-damage] mode=%s victim=%s incoming=%.3f new=%.3f distance=%.2f explosionLoc=%s victimLoc=%s",
+                    "[entity-damage] mode=%s victim=%s incoming=%.3f new=%.3f distance=%.2f blocking=%s explosionLoc=%s victimLoc=%s",
                     activeMode, victim.getName(), incomingDamage, newDamage,
-                    victim.getLocation().distance(explosionLocation),
+                    victim.getLocation().distance(explosionLocation), isBlocking,
                     formatLoc(explosionLocation), formatLoc(victim.getLocation())));
         }
 
@@ -82,13 +93,15 @@ public class TntMinecartEntityDamageListener implements Listener {
         if (cfg.isNotifyAdminsInChat()) {
             plugin.broadcastToAdmins("§7[CartDebuffer] §f" + victim.getName()
                     + " §7got §f" + String.format("%.2f", newDamage)
-                    + " §7(mode: §e" + activeMode + "§7)");
+                    + " §7(mode: §e" + activeMode + "§7)"
+                    + (isBlocking ? " §7(§bshield§7)" : ""));
         }
     }
 
     private void applyFinalDamageIgnoringArmor(EntityDamageEvent event, double desiredFinalDamage) {
         for (EntityDamageEvent.DamageModifier modifier : EntityDamageEvent.DamageModifier.values()) {
-            if (modifier == EntityDamageEvent.DamageModifier.BASE) {
+            if (modifier == EntityDamageEvent.DamageModifier.BASE
+                    || modifier == EntityDamageEvent.DamageModifier.ABSORPTION) {
                 continue;
             }
             if (event.isApplicable(modifier)) {
@@ -175,5 +188,29 @@ public class TntMinecartEntityDamageListener implements Listener {
             return number.doubleValue();
         }
         return fallback;
+    }
+
+    private boolean isFacingExplosion(Player player, Location explosionLoc, double maxAngleDegrees) {
+        Location playerLoc = player.getLocation();
+
+        Vector toExplosion = explosionLoc.toVector().subtract(playerLoc.toVector());
+        toExplosion.setY(0);
+        if (toExplosion.lengthSquared() < 0.0001) {
+            return true;
+        }
+        toExplosion.normalize();
+
+        Vector facing = playerLoc.getDirection().clone();
+        facing.setY(0);
+        if (facing.lengthSquared() < 0.0001) {
+            return true;
+        }
+        facing.normalize();
+
+        double dot = facing.dot(toExplosion);
+        dot = Math.max(-1.0, Math.min(1.0, dot));
+        double angle = Math.toDegrees(Math.acos(dot));
+
+        return angle <= maxAngleDegrees;
     }
 }
