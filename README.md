@@ -1,7 +1,7 @@
 # CartDebuffer
 
 Tested on **Purpur 1.21.11**.
-Expected to work on **Paper/Purpur 1.21–1.21.11**.
+Expected to work on **Paper/Purpur 1.21-1.21.11**.
 
 That plugin modifies the damage players receive
 from **TNT Minecart** explosions. It allows you to test 
@@ -106,25 +106,42 @@ zones:
 
 ---
 
+### Shield Blocking
+
+If the victim is a player actively blocking with a shield
+(right-click) and the explosion happens within the configured
+angle in front of them, the damage can be fully or partially
+negated - matching vanilla behavior for creepers and TNT.
+
+Configured under `settings.shield-block`:
+
+| Option              | Description                                                                                                             |
+|---------------------|-------------------------------------------------------------------------------------------------------------------------|
+| `enabled`           | Enables/disables shield blocking entirely                                                                               |
+| `damage-reduction`  | Percentage of damage removed on a successful block (`1.0` = fully blocks, vanilla-accurate)                             |
+| `max-angle-degrees` | Maximum angle between the player's facing direction and the explosion for the block to count (vanilla uses roughly 90°) |
+
+---
+
 ## 3. General Settings (`settings`)
 
-| Setting | Description |
-|---|---|
-| `debug` | Logs every damage recalculation to the console, including the original value, new value, mode, and distance from the explosion |
-| `notify-admins-in-chat` | Sends the same information to players with the `cartdebuffer.admin` permission |
-| `only-players` | `true` - only players are affected; `false` - mobs are affected as well |
-| `disabled-worlds` | List of worlds where the plugin does not modify damage |
-
+| Setting                 | Description                                                                                                                      |
+|-------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| `debug`                 | Logs every damage recalculation to the console, including the original value, new value, mode, distance, and shield-block status |
+| `notify-admins-in-chat` | Sends the same information to players with the `cartdebuffer.admin` permission                                                   |
+| `only-players`          | `true` - only players are affected; `false` - mobs are affected as well                                                          |
+| `disabled-worlds`       | List of worlds where the plugin does not modify damage                                                                           |
+| `shield-block`          | See [Shield Blocking](#shield-blocking) section above                                                                            |
 ---
 
 ## 4. Commands
 
-| Command | Description |
-|---|---|
-| `/cartdebuff reload` | Reloads `config.yml` from disk without restarting the server |
-| `/cartdebuff mode <mode>` | Switches the active damage mode |
-| `/cartdebuff toggle` | Enables or disables all damage processing (restores vanilla behavior) |
-| `/cartdebuff info` | Displays the currently active mode and a list of all available modes |
+| Command                   | Description                                                           |
+|---------------------------|-----------------------------------------------------------------------|
+| `/cartdebuff reload`      | Reloads `config.yml` from disk without restarting the server          |
+| `/cartdebuff mode <mode>` | Switches the active damage mode                                       |
+| `/cartdebuff toggle`      | Enables or disables all damage processing (restores vanilla behavior) |
+| `/cartdebuff info`        | Displays the currently active mode and a list of all available modes  |
 
 All commands require the `cartdebuffer.admin` permission (by default,
 only server operators have it). Tab completion is supported for mode
@@ -166,5 +183,13 @@ selected mode persists across server restarts.
 mvn clean package
 ```
 
-The compiled JAR will be available at `target/CartDebuffer-1.0.jar`.
+The compiled JAR will be available at `target/CartDebuffer-1.1.1.jar`.
 Place it into your server's `plugins/` directory.
+
+---
+
+## 7. Changelog
+
+- **1.1.1** - Fixed Resistance effect being ignored entirely by the plugin's damage calculation.
+- **1.1** - Added shield blocking against TNT Minecart explosions; fixed absorption (golden hearts) not being deducted.
+- **1.0** - Initial release.
