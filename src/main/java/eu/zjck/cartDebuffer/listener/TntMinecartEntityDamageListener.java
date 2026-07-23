@@ -14,7 +14,10 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
+import org.bukkit.entity.LivingEntity;
 
 import java.util.List;
 
@@ -76,6 +79,15 @@ public class TntMinecartEntityDamageListener implements Listener {
             if (player.isBlocking() && isFacingExplosion(player, explosionLocation, cfg.getShieldBlockMaxAngle())) {
                 isBlocking = true;
                 double reduction = cfg.getShieldBlockReduction();
+                newDamage = newDamage * (1.0 - reduction);
+            }
+        }
+
+        if (victim instanceof LivingEntity livingVictim) {
+            PotionEffect resistance = livingVictim.getPotionEffect(PotionEffectType.RESISTANCE);
+            if (resistance != null) {
+                int level = resistance.getAmplifier() + 1;
+                double reduction = Math.min(1.0, 0.2 * level);
                 newDamage = newDamage * (1.0 - reduction);
             }
         }
