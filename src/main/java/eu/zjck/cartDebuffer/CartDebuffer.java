@@ -3,6 +3,7 @@ package eu.zjck.cartDebuffer;
 import eu.zjck.cartDebuffer.command.CartDebuffCommand;
 import eu.zjck.cartDebuffer.config.ConfigManager;
 import eu.zjck.cartDebuffer.listener.TntMinecartEntityDamageListener;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
@@ -30,7 +31,8 @@ public final class CartDebuffer extends JavaPlugin {
             getLogger().warning("Failed to register the /cartdebuff command");
         }
 
-        getLogger().info("CartDebuffer enabled. Active mode: " + configManager.getEntityActiveMode());
+        String mode = configManager.getEntityActiveMode();
+        getLogger().info("CartDebuffer enabled. Active mode: " + (mode == null ? "none (vanilla damage)" : mode));
     }
 
     @Override
@@ -42,7 +44,7 @@ public final class CartDebuffer extends JavaPlugin {
         return configManager;
     }
 
-    public void broadcastToAdmins(String message) {
+    public void broadcastToAdmins(Component message) {
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (player.hasPermission("cartdebuffer.admin")) {
                 player.sendMessage(message);

@@ -1,8 +1,8 @@
 name: CartDebuffer
-version: '1.1.1'
+version: '1.2.0'
 main: eu.zjck.cartDebuffer.CartDebuffer
 api-version: '1.21'
-author: zjck
+authors: [zjck]
 description: TNT Minecart damage adjustment with multiple modes of operation
 website: https://zjck.eu/
 

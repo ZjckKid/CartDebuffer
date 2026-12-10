@@ -1,103 +1,156 @@
 # =====================================================================
 #  CartDebuffer - Configuration
-#  This plugin adjusts the damage players receive from TNT Minecart explosions.
-#  There are 4 available operation modes.
-#  The active mode is selected in "active-mode". You can test modes
-#  live using the following commands:
+#
+#  This plugin replaces the damage that entities take from TNT Minecart
+#  explosions.
+#
+#  Important: the plugin only changes damage for entities that the vanilla
+#  explosion already hit. It cannot extend the blast radius, so an entity
+#  that vanilla would not damage at all is never damaged by any mode.
+#
+#  The active mode is selected in "entity-damage.active-mode".
+#  You can switch and test modes live with:
 #     /cartdebuff mode <name>
 #     /cartdebuff reload
 # =====================================================================
 
 # General settings
 settings:
-  # Global debug mode: logs detailed information about every
-  # damage recalculation (old value -> new value, mode, distance)
+  # Logs detailed information about every damage recalculation
+  # (incoming value, new value, mode, distance, shield state).
   debug: false
 
-  # Whether to notify players with the cartdebuffer.admin permission
-  # in chat whenever the plugin is triggered
+  # Sends the same information to players with the cartdebuffer.admin
+  # permission whenever the plugin changes damage.
   notify-admins-in-chat: false
 
-  # Whether modifications should only apply to players (true)
-  # or to all entities, including mobs (false)
+  # true  - only players are affected.
+  # false - every living entity (including mobs) is affected.
+  # Non-living entities (boats, minecarts, item frames, ...) are never affected.
   only-players: true
 
-  # Worlds where the plugin is disabled
+  # Worlds where the plugin does not modify damage.
   disabled-worlds: []
 
   # Shield blocking against TNT Minecart explosions.
-  # This replicates vanilla behavior: a raised shield can
-  # FULLY block explosion damage (creepers, TNT, TNT Minecarts),
-  # but only if the explosion happens in front of the player
-  # (within a ~90 degree arc), matching vanilla shield mechanics.
+  # A player who is actively blocking with a shield and is facing the
+  # explosion takes reduced damage, like vanilla shields do for creepers
+  # and TNT. This plugin handles the block itself, so the vanilla shield
+  # reduction is replaced by the settings below.
   shield-block:
     enabled: true
-    # Percentage of damage removed if the player successfully
-    # blocks with a shield (1.0 = fully blocks, vanilla-accurate).
-    # Lower this if you want shields to only partially help.
+    # Fraction of damage removed on a successful block, from 0.0 to 1.0.
+    # 1.0 removes all damage (vanilla behavior), 0.5 removes half, 0.0 nothing.
     damage-reduction: 1.0
-    # Maximum angle (in degrees) between the player's facing
-    # direction and the direction to the explosion for the
-    # block to count. Vanilla uses roughly a 90-degree arc.
+    # Maximum angle in degrees between the player's horizontal facing
+    # direction and the direction to the explosion for the block to count.
+    # Vanilla uses 90 (a 180-degree arc in front of the player).
     max-angle-degrees: 90.0
 
 # =====================================================================
-# Player damage from TNT Minecart explosions
+# Damage from TNT Minecart explosions
 # =====================================================================
 entity-damage:
   # Enables or disables damage processing entirely.
   # When disabled, vanilla behavior is restored with no plugin modifications.
   enabled: true
 
-  # Active mode. See available options below under "modes"
+  # Active mode. One of: multiplier, fixed, distance-falloff, stepped-zones.
+  # If the value is unknown or its section below is missing, an error is
+  # logged and "distance-falloff" is used until the config is fixed.
   active-mode: "distance-falloff"
+
+  # Controls how the vanilla damage reductions are handled in ALL modes.
+  # Vanilla reductions are: armor, armor toughness, protection enchantments
+  # (including Blast Protection) and the Resistance effect.
+  #
+  # false - the damage calculated by the mode is the final damage.
+  #         Armor, enchantments and vanilla Resistance handling are ignored.
+  #         Resistance is applied separately (20% per level, level 5 = immune).
+  #         The "multiplier" mode multiplies the raw damage, i.e. the value
+  #         before any vanilla reduction.
+  # true  - vanilla reductions are respected.
+  #         The "multiplier" mode multiplies the damage the player would
+  #         have really taken in vanilla (after armor, enchantments and
+  #         Resistance). The other modes treat their number as damage before
+  #         reductions, so armor, enchantments and Resistance then reduce it
+  #         like in vanilla.
+  # Absorption (golden hearts) is always deducted in both cases.
+  # Note: when a player is hit while blocking with a shield, the vanilla
+  # reductions cannot be calculated and are skipped for that hit.
+  use-final-damage: false
+
+  # Walls between the explosion and the victim.
+  # A ray is traced from the minecart to the victim and every opaque block
+  # on the way reduces the damage. This is used by every mode whose
+  # "use-obstruction" option is true.
+  obstruction:
+    # Fraction of the damage removed for EACH opaque block on the ray,
+    # from 0.0 to 1.0. 0.15 removes 15% per block, so 1 block leaves 85%,
+    # 2 blocks leave 70%, and so on. The damage cannot go below 0.
+    damage-reduction-per-block: 0.15
+    # Maximum number of blocks counted. Prevents expensive checks
+    # through very thick walls.
+    max-blocks-checked: 12
 
   modes:
 
     # --- MODE 1: multiplier ---------------------------------------------
-    # Simply multiplies the incoming (vanilla) damage by a factor.
-    # final = incoming_damage * multiplier
+    # Scales the damage by a constant factor.
+    #   damage = input * multiplier * obstruction factor
+    # The input depends on "use-final-damage" above: raw damage when it is
+    # false, vanilla final damage when it is true. The result is then
+    # limited to the range min-damage..max-damage.
+    # Keeps the natural vanilla scaling (blast strength, distance) and
+    # simply makes it stronger or weaker.
     multiplier:
       multiplier: 0.5
-      # Minimum and maximum damage after multiplication
-      # (prevents extreme values)
+      # Lower and upper limit of the resulting damage
       min-damage: 0.0
       max-damage: 20.0
+      # Whether walls between the explosion and the victim reduce the damage
+      use-obstruction: true
 
-    # --- MODE 2: fixed damage -------------------------------------------
-    # Any damage from a TNT Minecart explosion is replaced with
-    # a fixed value, regardless of distance, explosion power, etc.
+    # --- MODE 2: fixed --------------------------------------------------
+    # Every hit deals the same damage, regardless of distance, explosion
+    # strength or the number of minecarts.
+    #   damage = damage * obstruction factor
+    # Useful for predictable gameplay, for example PvP arenas.
     fixed:
       damage: 6.0
+      use-obstruction: true
 
-    # --- MODE 3: fixed damage with distance & obstacle falloff ----------
-    # Uses a fixed base damage value, but:
-    #  - decreases proportionally with the player's distance
-    #    from the explosion center
-    #  - is further reduced if solid blocks exist between
-    #    the player and the explosion center
-    #    (ray tracing counts opaque blocks along the line)
+    # --- MODE 3: distance-falloff ---------------------------------------
+    # Damage is highest at the minecart and decreases with distance until
+    # it reaches 0 at "falloff-radius".
+    #   damage = max(min-damage, curve(distance) * base-damage * obstruction factor)
+    # Let x = distance / falloff-radius (0 at the minecart, 1 at the radius).
+    # Curves:
+    #   linear      - base * (1 - x). Constant decrease.
+    #   quadratic   - base * (1 - x)^2. Drops quickly close to the minecart
+    #                 and flattens out towards the radius.
+    #   exponential - base * (e^(-3x) - e^(-3)) / (1 - e^(-3)). Drops very
+    #                 fast right next to the minecart, then tails off slowly
+    #                 and reaches exactly 0 at the radius.
     distance-falloff:
-      # Base (maximum, at the explosion center) damage
+      # Damage at the explosion center
       base-damage: 10.0
-      # Radius at which damage reaches 0
-      # (outside this radius, damage is 0)
+      # Distance at which the damage reaches 0
       falloff-radius: 8.0
-      # Falloff curve: linear / quadratic / exponential
+      # linear / quadratic / exponential
       falloff-curve: "quadratic"
-      # Percentage of base-damage removed for EACH
-      # opaque block between the explosion center and the player
-      damage-reduction-per-block: 0.15
-      # Maximum number of blocks checked
-      # (prevents expensive ray casts through thick walls)
-      max-blocks-checked: 12
-      # Minimum possible damage if the explosion still
-      # reaches the player (0 = damage may become 0)
+      # Lowest damage that can be dealt to an entity the explosion reached
       min-damage: 0.0
+      use-obstruction: true
 
-    # --- MODE 4: stepped distance zones ---------------------------------
-    # Instead of a smooth curve, uses fixed damage values
-    # for predefined distance zones.
+    # --- MODE 4: stepped-zones ------------------------------------------
+    # Fixed damage values for distance zones instead of a smooth curve.
+    #   damage = damage of the first matching zone * obstruction factor
+    # Zones are checked from top to bottom and the first zone whose
+    # max-distance is greater than or equal to the victim's distance is used,
+    # so keep them sorted by max-distance. Entities farther away than every
+    # zone take 0 damage; end the list with a very large max-distance
+    # if that is not what you want.
     stepped-zones:
       zones:
         - max-distance: 2.0
@@ -108,6 +161,7 @@ entity-damage:
           damage: 3.0
         - max-distance: 999.0
           damage: 0.0
+      use-obstruction: true
 
 # =====================================================================
 # Messages shown to players/admins (supports MiniMessage,
@@ -120,3 +174,8 @@ messages:
   no-permission: "<red>You do not have permission to use this command.</red>"
   invalid-usage: "<red>Invalid usage. /cartdebuff reload | mode <name> | info | toggle</red>"
   toggled: "<green>Plugin is now: <yellow>%state%</yellow>.</green>"
+  info-header: "<gold>CartDebuffer</gold>"
+  info-status: "<gray>entity-damage: %state% | mode: <yellow>%mode%</yellow> | use-final-damage: %final%</gray>"
+  info-modes: "<gray>Available modes: <white>%modes%</white></gray>"
+  admin-notify: "<gray>[CartDebuffer] <white>%victim%</white> got <white>%damage%</white> (mode: <yellow>%mode%</yellow>)%shield%</gray>"
+  admin-notify-shield: " (<aqua>shield</aqua>)"

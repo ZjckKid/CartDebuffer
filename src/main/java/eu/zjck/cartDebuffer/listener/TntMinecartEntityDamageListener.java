@@ -3,25 +3,32 @@ package eu.zjck.cartDebuffer.listener;
 import eu.zjck.cartDebuffer.CartDebuffer;
 import eu.zjck.cartDebuffer.config.ConfigManager;
 import eu.zjck.cartDebuffer.util.ExplosionMath;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.minecart.ExplosiveMinecart;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
-import org.bukkit.entity.LivingEntity;
 
 import java.util.List;
+import java.util.Locale;
 
 public class TntMinecartEntityDamageListener implements Listener {
+
+    private static final String MODE_MULTIPLIER = "multiplier";
 
     private final CartDebuffer plugin;
 
@@ -36,12 +43,21 @@ public class TntMinecartEntityDamageListener implements Listener {
             return;
         }
 
+        String activeMode = cfg.getEntityActiveMode();
+        if (activeMode == null) {
+            return;
+        }
+
         if (event.getCause() != DamageCause.ENTITY_EXPLOSION
                 && event.getCause() != DamageCause.BLOCK_EXPLOSION) {
             return;
         }
 
         Entity victim = event.getEntity();
+
+        if (!(victim instanceof LivingEntity livingVictim)) {
+            return;
+        }
 
         if (cfg.isOnlyPlayers() && !(victim instanceof Player)) {
             return;
@@ -68,22 +84,32 @@ public class TntMinecartEntityDamageListener implements Listener {
             explosionLocation = victim.getLocation();
         }
 
-        double incomingDamage = event.getDamage();
-        String activeMode = cfg.getEntityActiveMode();
         ConfigurationSection modeSection = cfg.getEntityModeSection(activeMode);
+        if (modeSection == null) {
+            return;
+        }
 
-        double newDamage = computeDamage(activeMode, modeSection, incomingDamage, victim, explosionLocation);
+        boolean useFinalDamage = cfg.isUseFinalDamage();
+        boolean inputAlreadyProtected = useFinalDamage && MODE_MULTIPLIER.equals(activeMode);
+
+        double incomingDamage = event.getDamage();
+        double modeInput = inputAlreadyProtected ? getProtectedDamage(event) : incomingDamage;
+
+        double newDamage = computeDamage(cfg, activeMode, modeSection, modeInput, victim, explosionLocation);
 
         boolean isBlocking = false;
         if (cfg.isShieldBlockEnabled() && victim instanceof Player player) {
             if (player.isBlocking() && isFacingExplosion(player, explosionLocation, cfg.getShieldBlockMaxAngle())) {
                 isBlocking = true;
                 double reduction = cfg.getShieldBlockReduction();
+                if (reduction > 0.0) {
+                    damageShield(player, newDamage);
+                }
                 newDamage = newDamage * (1.0 - reduction);
             }
         }
 
-        if (victim instanceof LivingEntity livingVictim) {
+        if (!useFinalDamage) {
             PotionEffect resistance = livingVictim.getPotionEffect(PotionEffectType.RESISTANCE);
             if (resistance != null) {
                 int level = resistance.getAmplifier() + 1;
@@ -94,77 +120,132 @@ public class TntMinecartEntityDamageListener implements Listener {
 
         if (cfg.isDebug()) {
             plugin.getLogger().info(String.format(
-                    "[entity-damage] mode=%s victim=%s incoming=%.3f new=%.3f distance=%.2f blocking=%s explosionLoc=%s victimLoc=%s",
-                    activeMode, victim.getName(), incomingDamage, newDamage,
+                    "[entity-damage] mode=%s finalDamage=%s incoming=%.3f new=%.3f distance=%.2f blocking=%s explosionLoc=%s victimLoc=%s",
+                    activeMode, useFinalDamage, incomingDamage, newDamage,
                     victim.getLocation().distance(explosionLocation), isBlocking,
                     formatLoc(explosionLocation), formatLoc(victim.getLocation())));
         }
 
-        applyFinalDamageIgnoringArmor(event, newDamage);
+        if (useFinalDamage && !inputAlreadyProtected) {
+            applyWithVanillaProtection(event, livingVictim, newDamage);
+        } else {
+            applyIgnoringProtection(event, livingVictim, newDamage);
+        }
 
         if (cfg.isNotifyAdminsInChat()) {
-            plugin.broadcastToAdmins("§7[CartDebuffer] §f" + victim.getName()
-                    + " §7got §f" + String.format("%.2f", newDamage)
-                    + " §7(mode: §e" + activeMode + "§7)"
-                    + (isBlocking ? " §7(§bshield§7)" : ""));
+            plugin.broadcastToAdmins(cfg.getComponent("admin-notify",
+                    "%victim%", MiniMessage.miniMessage().escapeTags(victim.getName()),
+                    "%damage%", String.format(Locale.ROOT, "%.2f", newDamage),
+                    "%mode%", activeMode,
+                    "%shield%", isBlocking ? cfg.getMessage("admin-notify-shield") : ""));
         }
     }
 
-    private void applyFinalDamageIgnoringArmor(EntityDamageEvent event, double desiredFinalDamage) {
-        for (EntityDamageEvent.DamageModifier modifier : EntityDamageEvent.DamageModifier.values()) {
-            if (modifier == EntityDamageEvent.DamageModifier.BASE
-                    || modifier == EntityDamageEvent.DamageModifier.ABSORPTION) {
+    private void applyIgnoringProtection(EntityDamageEvent event, LivingEntity victim, double desiredFinalDamage) {
+        for (DamageModifier modifier : DamageModifier.values()) {
+            if (modifier == DamageModifier.BASE) {
                 continue;
             }
             if (event.isApplicable(modifier)) {
                 event.setDamage(modifier, 0.0);
             }
         }
-        event.setDamage(EntityDamageEvent.DamageModifier.BASE, desiredFinalDamage);
+        event.setDamage(DamageModifier.BASE, desiredFinalDamage);
+        syncAbsorption(event, victim);
+    }
+
+    private void applyWithVanillaProtection(EntityDamageEvent event, LivingEntity victim, double desiredBaseDamage) {
+        event.setDamage(desiredBaseDamage);
+        if (event.isApplicable(DamageModifier.BLOCKING)) {
+            event.setDamage(DamageModifier.BLOCKING, 0.0);
+        }
+        syncAbsorption(event, victim);
+    }
+
+    private void syncAbsorption(EntityDamageEvent event, LivingEntity victim) {
+        if (!event.isApplicable(DamageModifier.ABSORPTION)) {
+            return;
+        }
+        double remaining = 0.0;
+        for (DamageModifier modifier : DamageModifier.values()) {
+            if (modifier == DamageModifier.ABSORPTION || !event.isApplicable(modifier)) {
+                continue;
+            }
+            remaining += event.getDamage(modifier);
+        }
+        remaining = Math.max(0.0, remaining);
+        double absorbed = Math.min(remaining, victim.getAbsorptionAmount());
+        event.setDamage(DamageModifier.ABSORPTION, -absorbed);
+    }
+
+    private double getProtectedDamage(EntityDamageEvent event) {
+        double sum = 0.0;
+        for (DamageModifier modifier : DamageModifier.values()) {
+            if (modifier == DamageModifier.BLOCKING
+                    || modifier == DamageModifier.ABSORPTION
+                    || !event.isApplicable(modifier)) {
+                continue;
+            }
+            sum += event.getDamage(modifier);
+        }
+        return Math.max(0.0, sum);
+    }
+
+    private void damageShield(Player player, double blockedDamage) {
+        if (blockedDamage < 3.0) {
+            return;
+        }
+        ItemStack active = player.getActiveItem();
+        if (active.getType() != Material.SHIELD) {
+            return;
+        }
+        player.damageItemStack(player.getActiveItemHand(), 1 + (int) Math.floor(blockedDamage));
     }
 
     private boolean isExplosiveMinecart(Entity entity) {
-        return entity instanceof org.bukkit.entity.minecart.ExplosiveMinecart;
+        return entity instanceof ExplosiveMinecart;
     }
 
     private static String formatLoc(Location loc) {
         return String.format("(%.1f, %.1f, %.1f)", loc.getX(), loc.getY(), loc.getZ());
     }
 
-    private double computeDamage(String mode, ConfigurationSection section, double incoming,
-                                 Entity victim, Location explosionLoc) {
-        if (section == null) {
-            return incoming;
+    private double obstructionFactor(ConfigManager cfg, ConfigurationSection section,
+                                     Entity victim, Location explosionLoc) {
+        if (!section.getBoolean("use-obstruction", true)) {
+            return 1.0;
         }
+        int obstructions = ExplosionMath.countObstructingBlocks(
+                explosionLoc, victim.getLocation(), cfg.getObstructionMaxBlocks());
+        return Math.max(0.0, 1.0 - (obstructions * cfg.getObstructionReductionPerBlock()));
+    }
 
+    private double computeDamage(ConfigManager cfg, String mode, ConfigurationSection section, double incoming,
+                                 Entity victim, Location explosionLoc) {
         switch (mode) {
             case "multiplier": {
                 double multiplier = section.getDouble("multiplier", 1.0);
                 double min = section.getDouble("min-damage", 0.0);
                 double max = section.getDouble("max-damage", 20.0);
-                double result = incoming * multiplier;
+                double result = incoming * multiplier * obstructionFactor(cfg, section, victim, explosionLoc);
                 return clamp(result, min, max);
             }
 
             case "fixed": {
-                return section.getDouble("damage", 6.0);
+                double damage = section.getDouble("damage", 6.0);
+                return damage * obstructionFactor(cfg, section, victim, explosionLoc);
             }
 
             case "distance-falloff": {
                 double base = section.getDouble("base-damage", 10.0);
                 double radius = section.getDouble("falloff-radius", 8.0);
                 String curve = section.getString("falloff-curve", "quadratic");
-                double reductionPerBlock = section.getDouble("damage-reduction-per-block", 0.15);
-                int maxBlocks = section.getInt("max-blocks-checked", 12);
                 double minDamage = section.getDouble("min-damage", 0.0);
 
                 double distance = victim.getLocation().distance(explosionLoc);
                 double afterDistance = ExplosionMath.applyFalloffCurve(base, distance, radius, curve);
 
-                int obstructions = ExplosionMath.countObstructingBlocks(explosionLoc, victim.getLocation(), maxBlocks);
-                double obstructionFactor = Math.max(0.0, 1.0 - (obstructions * reductionPerBlock));
-
-                double result = afterDistance * obstructionFactor;
+                double result = afterDistance * obstructionFactor(cfg, section, victim, explosionLoc);
                 return Math.max(minDamage, result);
             }
 
@@ -179,7 +260,7 @@ public class TntMinecartEntityDamageListener implements Listener {
                         double maxDistance = toDouble(map.get("max-distance"), 999.0);
                         double dmg = toDouble(map.get("damage"), 0.0);
                         if (distance <= maxDistance) {
-                            return dmg;
+                            return dmg * obstructionFactor(cfg, section, victim, explosionLoc);
                         }
                     }
                 }

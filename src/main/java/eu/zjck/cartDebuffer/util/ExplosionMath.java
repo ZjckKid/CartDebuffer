@@ -72,10 +72,12 @@ public final class ExplosionMath {
             case "quadratic":
                 factor = ratio * ratio;
                 break;
-            case "exponential":
-                factor = 1.0 - Math.exp(-3.0 * ratio) / (1.0 - Math.exp(-3.0));
+            case "exponential": {
+                double position = 1.0 - ratio;
+                factor = (Math.exp(-3.0 * position) - Math.exp(-3.0)) / (1.0 - Math.exp(-3.0));
                 factor = Math.max(0.0, Math.min(1.0, factor));
                 break;
+            }
             case "linear":
             default:
                 factor = ratio;

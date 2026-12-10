@@ -43,10 +43,14 @@ public class CartDebuffCommand implements CommandExecutor, TabCompleter {
             }
 
             case "info": {
-                sender.sendMessage("§6CartDebuffer");
-                sender.sendMessage("§7entity-damage: §f" + (cfg.isEntityDamageEnabled() ? "§aenabled" : "§cdisabled")
-                        + " §7| mode: §e" + cfg.getEntityActiveMode());
-                sender.sendMessage("§7Available modes: §f" + String.join(", ", cfg.getEntityModeNames()));
+                String mode = cfg.getEntityActiveMode();
+                sender.sendMessage(cfg.getComponent("info-header"));
+                sender.sendMessage(cfg.getComponent("info-status",
+                        "%state%", cfg.isEntityDamageEnabled() ? "<green>enabled</green>" : "<red>disabled</red>",
+                        "%mode%", mode == null ? "none" : mode,
+                        "%final%", cfg.isUseFinalDamage() ? "<green>true</green>" : "<red>false</red>"));
+                sender.sendMessage(cfg.getComponent("info-modes",
+                        "%modes%", String.join(", ", cfg.getEntityModeNames())));
                 return true;
             }
 
